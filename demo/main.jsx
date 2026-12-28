@@ -1,7 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import { Toaster, toast } from "react-hot-toast";
-import { ShoppingCart, Minus, Plus } from "lucide-react";
+import { Basket } from "./basket";
+import { ShoppingCart } from "lucide-react";
 import { Container } from "@/shared/components/shared/container";
 import { TopBar } from "@/shared/components/shared/top-bar";
 import { RestaurantReels } from "@/shared/components/shared/restaurant-reels";
@@ -117,7 +118,10 @@ function App() {
             <Favorites />
             <Button
               aria-label="Корзина"
-              onClick={() => setOpen(true)}
+              onClick={() => {
+                toast.remove();
+                setOpen(true);
+              }}
               className="rounded-full h-[45px] gap-2 px-3 sm:px-5 font-bold"
             >
               <ShoppingCart size={18} />
@@ -152,8 +156,10 @@ function App() {
       </Container>
       <footer>
         <Container className="flex flex-wrap gap-3 justify-between py-8">
-          <strong>BRASA · Учебное меню без приёма заказов</strong>
-          <a href="https://github.com/TynLuv/next-pizza">Проект на GitHub ↗</a>
+          <strong>BRASA · Городской ресторан</strong>
+          <a href="https://github.com/TynLuv/brasa/tree/main">
+            Проект на GitHub ↗
+          </a>
         </Container>
       </footer>
       <Dialog
@@ -186,52 +192,14 @@ function App() {
           </DialogContent>
         )}
       </Dialog>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          className="bg-white max-h-[85dvh] overflow-auto"
-          aria-describedby={undefined}
-        >
-          <DialogTitle className="text-2xl font-bold">Корзина</DialogTitle>
-          {!cart.length && <p>Здесь появятся выбранные блюда.</p>}
-          {cart.map((item) => (
-            <div
-              key={item.key}
-              className="flex gap-4 items-center border-b pb-3"
-            >
-              <img width="84" height="84" src={item.imageUrl} alt="" />
-              <div className="flex-1">
-                <strong>{item.name}</strong>
-                <p className="text-sm">{item.description}</p>
-                <div className="flex items-center justify-between mt-2">
-                  <div className="flex gap-3 items-center bg-neutral-100 rounded-full p-2">
-                    <button
-                      aria-label="Уменьшить"
-                      onClick={() => change(item.key, -1)}
-                    >
-                      <Minus size={18} />
-                    </button>
-                    {item.qty}
-                    <button
-                      aria-label="Увеличить"
-                      disabled={item.qty >= 99}
-                      onClick={() => change(item.key, 1)}
-                    >
-                      <Plus size={18} />
-                    </button>
-                  </div>
-                  <b>{item.price * item.qty} ₽</b>
-                </div>
-              </div>
-            </div>
-          ))}
-          {!!total && <strong className="text-xl">Итого {total} ₽</strong>}
-          <p className="text-sm text-neutral-600">
-            Демонстрация BRASA. Корзина хранится на этом устройстве. Заказы и
-            оплата отключены.
-          </p>
-          <Button onClick={() => setOpen(false)}>Вернуться в меню</Button>
-        </DialogContent>
-      </Dialog>
+      <Basket
+        open={open}
+        onClose={() => setOpen(false)}
+        cart={cart}
+        total={total}
+        change={change}
+        clear={() => setCart([])}
+      />
     </>
   );
 }

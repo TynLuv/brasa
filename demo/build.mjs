@@ -10,7 +10,7 @@ const { getComboPrices } = load("../shared/lib/combo-prices.ts");
 const { getCampaigns } = load("../shared/lib/campaigns.ts");
 const { menuDish } = load("../shared/lib/menu.ts");
 const { prisma } = load("../prisma/prisma-client.tsx");
-const out = "out/next-pizza";
+const out = "out/brasa";
 await fs.mkdir(out, { recursive: true });
 const [groups, prices, reels] = await Promise.all([
   findPizzas({}),
@@ -88,7 +88,10 @@ const relative = (s) =>
     .replaceAll('"/menu/', '"./menu/')
     .replaceAll("url(/", "url(./");
 await fs.writeFile(out + "/menu.js", relative(result.outputFiles[0].text));
-await fs.writeFile(out + "/menu.css", relative(css.css));
+await fs.writeFile(
+  out + "/menu.css",
+  relative(css.css) + "\n" + (await fs.readFile("demo/basket.css", "utf8")),
+);
 await fs.copyFile("demo/index.html", out + "/index.html");
 await fs.writeFile(out + "/.nojekyll", "");
 console.log("Public menu", menu.flatMap((g) => g.products).length, "products");
