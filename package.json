@@ -16,7 +16,8 @@
     "menu:expand": "node --env-file=.env --import tsx prisma/expand-menu.ts",
     "seed:catalog": "tsx prisma/seed.ts && tsx prisma/expand-menu.ts",
     "db:setup": "prisma db push && prisma db seed",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "build:pages": "node --env-file=.env --import tsx demo/build.mjs"
   },
   "prisma": {
     "seed": "npm run seed:catalog"
@@ -57,6 +58,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
     "prisma": "^6.4.1",

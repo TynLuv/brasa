@@ -1,5 +1,5 @@
 import { useSearchParams } from "next/navigation";
-import { getAvailablePizzaSizes } from "@/shared/lib/";
+import { getAvailablePizzaSizes } from "@/shared/lib/get-available-pizza-sizes";
 import { PizzaSize, PizzaType } from "../constants/pizza";
 import React from "react";
 import { Variant } from "../components/shared/group-variants";
