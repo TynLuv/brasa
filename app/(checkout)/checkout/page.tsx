@@ -58,13 +58,8 @@ export default function CheckoutPage() {
 
       const url = await createOrder(data);
 
-      toast.success("Заказ успешно оформлен! 📝 Переход на оплату... ", {
-        icon: "✅",
-      });
-
-      if (url) {
-        window.location.assign(url);
-      }
+      if (!url) throw new Error("Не получена ссылка на оплату");
+      window.location.assign(url);
     } catch (err) {
       console.log(err);
       setSubmitting(false);

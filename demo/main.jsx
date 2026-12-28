@@ -198,7 +198,6 @@ function App() {
         cart={cart}
         total={total}
         change={change}
-        clear={() => setCart([])}
       />
     </>
   );

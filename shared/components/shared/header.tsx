@@ -33,7 +33,7 @@ export const Header: React.FC<Props> = ({
     let toastMessage = "";
 
     if (searchParams.has("paid")) {
-      toastMessage = "Заказ успешно оплачен! Информация отправлена на почту.";
+      toastMessage = "Вы вернулись из ЮKassa. Статус платежа проверяется.";
     }
 
     if (searchParams.has("verified")) {
