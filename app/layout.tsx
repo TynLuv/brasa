@@ -1,33 +1,17 @@
-import type { Metadata } from "next";
-import { Nunito } from "next/font/google";
 import "./globals.css";
-import Header from "@/components/shared/header";
+import { Providers } from "@/shared/components/shared/providers";
 
-const nunito = Nunito({
-  variable: "--font-nunito",
-  subsets: ["cyrillic"],
-  weight: ['400', '500', '600', '700', '800', '900'],
-});
-
-export const metadata: Metadata = {
-  title: "Next Pizza | Главная",
-};
-
+export const metadata = { icons: { icon: "/brasa/ember.svg" } };
 export default function RootLayout({
-  children }:
-  LayoutProps<
-  "/">) {
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html
-      lang="en"
-      className={`${nunito.variable} h-full antialiased`}
-    >
-      <body className="nunito.className">
-        <main className="min-h-screen">
-          <Header />
-          {children}
-          </main>
-        </body>
+    <html lang="ru">
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

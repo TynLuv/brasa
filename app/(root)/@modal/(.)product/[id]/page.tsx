@@ -1,0 +1,47 @@
+import { ChooseProductModal } from "@/shared/components/shared";
+import { prisma } from "@/prisma/prisma-client";
+import { notFound } from "next/navigation";
+
+interface Props {
+  params: Promise<{ id: string }>;
+}
+
+export default async function ProductModalPage({ params }: Props) {
+  const { id } = await params;
+
+  if (!id || isNaN(Number(id))) {
+    return notFound();
+  }
+
+  const product = await prisma.product.findFirst({
+    where: {
+      id: Number(id),
+    },
+    include: {
+      ingredient: true,
+      category: {
+        include: {
+          products: {
+            include: {
+              items: true
+            },
+          },
+        },
+      },
+      items: true
+    },
+  });
+
+  if (!product) {
+    return notFound();
+  }
+
+  return (
+    <ChooseProductModal
+      product={{
+        ...product,
+        ingredient: product.ingredient,
+      }}
+    />
+  );
+}

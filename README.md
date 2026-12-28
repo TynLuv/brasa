@@ -1,36 +1,101 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Getting Started
+<img src="public/brasa/ember.svg" width="56" alt="">
 
-First, run the development server:
+# BRASA · городской ресторан
+
+**60 блюд · 9 разделов · 3 коротких ролика**
+
+[Возможности](#возможности) · [Запуск](#запуск) · [Архитектура](FORNO.md) · [Тесты](#проверка)
+
+</div>
+
+![Главная страница BRASA с роликами и меню](docs/menu.webp)
+
+## Возможности
+
+BRASA — учебный интернет-ресторан. Соберите пиццу на тонком тесте, добавьте сырный бортик или сравните цену комбо с суммой отдельных блюд. Размер фото и стоимость меняются сразу при выборе варианта.
+
+| Конструктор пиццы | Комбо и экономия |
+| --- | --- |
+| [![Выбор размера, теста и добавок](docs/pizza.webp)](docs/pizza.webp) | [![Комбо с ценами](docs/combos.webp)](docs/combos.webp) |
+
+- **Каталог.** Поиск, сортировка, фильтры по цене, размеру, тесту и добавкам. Условия сохраняются в адресе страницы.
+- **Избранное.** Блюда сохраняются в браузере. В [мобильном меню](docs/mobile.webp) карточки стоят в две колонки.
+- **Корзина.** Одинаковые варианты объединяются с учётом добавок. Сервер пересчитывает сумму перед оформлением.
+- **Личный кабинет.** Подтверждение почты, профиль, вход через GitHub и Google при наличии настроек.
+- **Оформление.** Ввод адреса, переход в ЮKassa и письма через SMTP или Resend. Для внешних сервисов нужны собственные ключи.
+
+## Запуск
+
+Для локальной разработки понадобятся Node.js 24, npm и отдельная пустая база PostgreSQL.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/TynLuv/next-pizza.git
+cd next-pizza
+npm ci
+node -e "require('fs').copyFileSync('.env.example','.env',1)"
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+В локальном файле .env укажите строку подключения в **DATABASE_URL** и вставьте сгенерированную строку в **NEXTAUTH_SECRET**. Не публикуйте этот файл.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run db:setup
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Откройте [localhost:3000](http://localhost:3000). Команда **db:setup** создаёт таблицы и заполняет пустой каталог. Для дополнения существующего учебного каталога используйте **npm run menu:expand**. Для просмотра данных есть **npm run prisma:studio**.
 
-## Learn More
+## Письма BRASA
 
-To learn more about Next.js, take a look at the following resources:
+Для отправки подтверждений на разные адреса запустите **npm run mail:setup** в терминале проекта. Мастер поддерживает Gmail, Яндекс и Mail.ru. Введите адрес отправителя и отдельный пароль приложения, созданный в почтовом сервисе. Мастер проверит SMTP и сохранит настройки в локальном файле .env. Перезапустите сервер. Для других провайдеров задайте SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS и EMAIL_FROM вручную.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+При пустом SMTP_HOST используется Resend. Для отправки другим получателям нужен [подтверждённый домен](https://resend.com/docs/dashboard/domains/introduction) и адрес EMAIL_FROM на нём. Для перехода по ссылкам с других устройств укажите публичный адрес сайта в NEXTAUTH_URL.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Подтверждение действует 24 часа. Повторная отправка доступна через минуту. При повторной регистрации с тем же адресом и паролем до подтверждения выдаётся новая ссылка.
 
-## Deploy on Vercel
+<details>
+<summary>Дополнительные настройки</summary>
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Переменные | Назначение |
+| --- | --- |
+| NEXTAUTH_URL | Базовый адрес приложения |
+| GITHUB_ID, GITHUB_SECRET | OAuth через GitHub |
+| GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET | OAuth через Google |
+| RESEND_API_KEY, EMAIL_FROM | Регистрация по почте и письма о заказах |
+| NEXT_PUBLIC_DADATA_TOKEN | Адресные подсказки. Токен доступен браузеру. Без него адрес вводится вручную |
+| YOOKASSA_STORE_ID, YOOKASSA_API_KEY, YOOKASSA_CALLBACK_URL | Магазин, ключ и URL возврата покупателя |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Для тестирования оплаты используйте тестовый магазин. Уведомления payment.succeeded и payment.canceled отправляются на HTTPS-адрес приложения по пути **/api/checkout/callback**. URL возврата покупателя и обработчик уведомлений выполняют разные задачи.
+
+</details>
+
+## Стек и структура
+
+| Слой | Технологии | Код |
+| --- | --- | --- |
+| Страницы и API | Next.js 16 · React 19 · TypeScript | [app](app) |
+| Интерфейс | Tailwind CSS 4 · Radix UI · Lucide | [Компоненты](shared/components) |
+| Состояние и формы | Zustand · React Hook Form · Zod | [Хранилища](shared/store) · [Хуки](shared/hooks) |
+| Данные | PostgreSQL · Prisma 6 | [Схема](prisma/schema.prisma) · [Меню](shared/constants/specials.ts) |
+| Каталог для администратора | Просмотр разделов и цен | [Dashboard](app/%28dashboard%29/dashboard/products/page.tsx) |
+| Авторизация | NextAuth · bcrypt | [Настройки входа](shared/constants/auth-options.ts) |
+
+[Как устроен проект](FORNO.md) — разбор пути от карточки блюда до заказа с указанием файлов и функций.
+
+## Проверка
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm audit
+```
+
+[Тесты](tests/menu.test.ts) проверяют изображения и цены новых блюд, расчёт добавок и сверку статуса платежа. Для сквозного теста почты, OAuth и оплаты нужны отдельные тестовые аккаунты. Проект предназначен для обучения и демонстрации.
+
+---
+
+В основе проекта — [курс по Next Pizza](https://youtu.be/GUwizGbY4cc). Для BRASA переработаны дизайн, каталог, фотографии блюд, ролики, расчёт комбо и серверная логика.
