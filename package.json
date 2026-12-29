@@ -16,6 +16,8 @@
     "menu:expand": "node --env-file=.env --import tsx prisma/expand-menu.ts",
     "seed:catalog": "tsx prisma/seed.ts && tsx prisma/expand-menu.ts",
     "db:setup": "prisma db push && prisma db seed",
+    "order:sync": "node --env-file=.env --import tsx scripts/reconcile-order.ts",
+    "test:checkout": "node --env-file=.env --import tsx scripts/check-checkout.cjs",
     "test": "tsx --test tests/*.test.ts",
     "build:checkout": "node demo/build-checkout.mjs",
     "build:pages": "node --env-file=.env --import tsx demo/build.mjs"

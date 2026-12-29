@@ -17,7 +17,20 @@ export const useCart = (): ReturnProps => {
 
   const { fetchCartItems } = cartState;
   React.useEffect(() => {
-    fetchCartItems();
+    const refresh = () => void fetchCartItems();
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    refresh();
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", visible);
+    };
   }, [fetchCartItems]);
 
   return cartState;

@@ -32,9 +32,10 @@ export const Header: React.FC<Props> = ({
   React.useEffect(() => {
     let toastMessage = "";
 
-    if (searchParams.has("paid")) {
-      toastMessage = "Вы вернулись из ЮKassa. Статус платежа проверяется.";
-    }
+    const payment = searchParams.get("payment");
+    if (payment === "SUCCEEDED") toastMessage = "Оплата подтверждена";
+    if (payment === "CANCELLED") toastMessage = "Оплата отменена";
+    if (payment === "PENDING") toastMessage = "Платёж ещё не подтверждён";
 
     if (searchParams.has("verified")) {
       toastMessage = "Почта успешно подтверждена!";
@@ -43,7 +44,7 @@ export const Header: React.FC<Props> = ({
     if (toastMessage) {
       const timer = setTimeout(() => {
         router.replace("/");
-        toast.success(toastMessage, {
+        toast(toastMessage, {
           duration: 3000,
         });
       }, 1000);

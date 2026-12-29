@@ -16,6 +16,7 @@ import { Button } from "../shared/components/ui/button";
 const menu = "https://tynluv.github.io/brasa/";
 const root = createRoot(document.getElementById("root"));
 const hash = new URLSearchParams(location.hash.slice(1));
+const checkoutKey = hash.get("key") || crypto.randomUUID();
 function readCart() {
   const entries = (hash.get("cart") || "").split(",").filter(Boolean);
   const products = window.catalog.menu.flatMap((g) => g.products);
@@ -106,11 +107,13 @@ function Checkout() {
   async function pay(customer) {
     setError("");
     try {
-      const { url } = await request("order", {
+      const { url, token } = await request("order", {
+        checkoutKey,
         customer,
         total,
         cart: items.map(({ key, qty }) => ({ key, qty })),
       });
+      history.replaceState(null, "", "/checkout#return=" + token);
       location.assign(url);
     } catch (e) {
       setError(e.message);
@@ -188,6 +191,9 @@ function Checkout() {
     </>
   );
 }
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && location.hash.startsWith("#return=")) location.reload();
+});
 root.render(
   hash.has("return") ? <Result token={hash.get("return")} /> : <Checkout />,
 );

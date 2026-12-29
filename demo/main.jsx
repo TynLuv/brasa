@@ -21,23 +21,7 @@ import { menuDish } from "@/shared/lib/menu";
 import { catalog, products, filtered } from "./catalog";
 import { useSearchParams, push } from "./navigation";
 
-const storage = "brasa-demo-cart-v1";
-function readCart() {
-  try {
-    const items = JSON.parse(localStorage.getItem(storage));
-    return Array.isArray(items)
-      ? items.filter(
-          (i) =>
-            i?.qty > 0 &&
-            typeof i.name === "string" &&
-            typeof i.price === "number" &&
-            /^\.\/menu\/[\w-]+\.webp$/.test(i.imageUrl),
-        )
-      : [];
-  } catch {
-    return [];
-  }
-}
+import { storage, readCart, syncCart } from "./cart-sync";
 function App() {
   const params = useSearchParams(),
     groups = filtered(params);
@@ -47,12 +31,44 @@ function App() {
   const dish = product && menuDish(product);
   const total = cart.reduce((sum, i) => sum + i.qty * i.price, 0);
   useEffect(() => {
+    const reconcile = () => {
+      setCart(readCart());
+      syncCart(setCart).catch(() =>
+        toast.error("Не удалось обновить корзину. Обновите страницу."),
+      );
+    };
+    const changed = (e) => {
+      if (e.key === storage) setCart(readCart());
+    };
+    const restore = (e) => {
+      if (e.persisted) {
+        setOpen(false);
+        reconcile();
+      }
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") reconcile();
+    };
+    void syncCart(setCart).catch(() =>
+      toast.error("Не удалось обновить корзину. Обновите страницу."),
+    );
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("storage", changed);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      window.removeEventListener("storage", changed);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, []);
+  function save(items) {
     try {
-      localStorage.setItem(storage, JSON.stringify(cart));
+      localStorage.setItem(storage, JSON.stringify(items));
     } catch {
       toast.error("Хранение данных отключено");
     }
-  }, [cart]);
+    setCart(items);
+  }
   function close() {
     params.delete("dish");
     params.delete("variant");
@@ -64,8 +80,8 @@ function App() {
     window.dispatchEvent(new Event("popstate"));
   }
   function change(key, delta) {
-    setCart((items) =>
-      items
+    save(
+      cart
         .map((i) =>
           i.key === key ? { ...i, qty: Math.min(99, i.qty + delta) } : i,
         )
@@ -89,10 +105,11 @@ function App() {
     const price = v.price + selected.reduce((sum, i) => sum + i.price, 0);
     if (cart.some((i) => i.key === key)) change(key, 1);
     else
-      setCart([
+      save([
         ...cart,
         {
           key,
+          lineId: crypto.randomUUID(),
           price,
           name: dish.name,
           imageUrl: dish.imageUrl,

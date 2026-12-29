@@ -1,21 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { prisma } from "@/prisma/prisma-client";
-
-export const findOrCreateCart = async (token: string) => {
-  let userCart = await prisma.cart.findFirst({
-    where: {
-      token,
-    },
-  });
-
-  if (!userCart) {
-    token = randomUUID();
-    userCart = await prisma.cart.create({
-      data: {
-        token,
-      },
-    });
-  }
-
-  return userCart;
-};
+import type { Prisma } from "@prisma/client";
+import { lockCart } from "./update-cart-total-amount";
+export async function findOrCreateCart(
+  tx: Prisma.TransactionClient,
+  token?: string,
+) {
+  const id = token ? await lockCart(tx, token) : undefined;
+  if (id && token) return { id, token };
+  return tx.cart.create({ data: { token: randomUUID() } });
+}

@@ -9,81 +9,63 @@ export interface CartState {
   totalAmount: number;
   items: CartStateItem[];
 
+  resetCart: () => void;
   fetchCartItems: () => Promise<void>;
   updateItemQuantity: (id: number, quantity: number) => Promise<void>;
   addCartItem: (values: CreateCartItemValues) => Promise<void>;
   removeCartItem: (id: number) => Promise<void>;
 }
 
-export const useCartStore = create<CartState>((set) => ({
-  items: [],
-  error: false,
-  loading: true,
-  totalAmount: 0,
-
-  fetchCartItems: async () => {
-    try {
-      set({ loading: true, error: false });
-      const data = await Api.cart.getCart();
-      set(getCartDetails(data));
-    } catch (error) {
-      console.error(error);
-      set({ error: true });
-    } finally {
-      set({ loading: false });
-    }
-  },
-  updateItemQuantity: async (id: number, quantity: number) => {
-    try {
-      set({ loading: true, error: false });
-      const data = await Api.cart.updateItemQuantity(id, quantity);
-      set(getCartDetails(data));
-    } catch (error) {
-      console.error(error);
-      set({ error: true });
-    } finally {
+export const useCartStore = create<CartState>((set) => {
+  let generation = 0;
+  let tail = Promise.resolve();
+  function enqueue(
+    request: () => Promise<import("../services/dto/cart-dto").CartDTO>,
+    propagate = false,
+  ) {
+    const version = generation;
+    set({ loading: true, error: false });
+    const run = tail.then(async () => {
+      if (version !== generation) return;
+      try {
+        const data = await request();
+        if (version === generation)
+          set({ ...getCartDetails(data), error: false });
+      } catch (error) {
+        if (version === generation)
+          set((state) => ({
+            error: true,
+            items: state.items.map((i) => ({ ...i, disabled: false })),
+          }));
+        if (propagate) throw error;
+      }
+    });
+    const queued = run.catch(() => {});
+    tail = queued;
+    return run.finally(() => {
+      if (version === generation && tail === queued) set({ loading: false });
+    });
+  }
+  return {
+    items: [],
+    error: false,
+    loading: true,
+    totalAmount: 0,
+    resetCart: () => {
+      generation++;
+      set({ items: [], totalAmount: 0, error: false, loading: false });
+    },
+    fetchCartItems: () => enqueue(() => Api.cart.getCart()),
+    addCartItem: (values) => enqueue(() => Api.cart.addCartItem(values), true),
+    updateItemQuantity: (id, quantity) =>
+      enqueue(() => Api.cart.updateItemQuantity(id, quantity)),
+    removeCartItem: (id) => {
       set((state) => ({
-        loading: false,
-        items: state.items.map((item) => ({ ...item, disabled: false })),
-      }));
-    }
-  },
-
-  removeCartItem: async (id: number) => {
-    try {
-      set((state) => ({
-        loading: true,
-        error: false,
-        items: state.items.map((item) =>
-          item.id === id ? { ...item, disabled: true } : item,
+        items: state.items.map((i) =>
+          i.id === id ? { ...i, disabled: true } : i,
         ),
       }));
-      const data = await Api.cart.removeCartItem(id);
-      set(getCartDetails(data));
-    } catch (error) {
-      console.error(error);
-      set((state) => ({
-        error: true,
-        items: state.items.map((item) =>
-          item.id === id ? { ...item, disabled: false } : item,
-        ),
-      }));
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  addCartItem: async (values: CreateCartItemValues) => {
-    try {
-      set({ loading: true, error: false });
-      const data = await Api.cart.addCartItem(values);
-      set(getCartDetails(data));
-    } catch (error) {
-      console.error(error);
-      set({ error: true });
-      throw error;
-    } finally {
-      set({ loading: false });
-    }
-  },
-}));
+      return enqueue(() => Api.cart.removeCartItem(id));
+    },
+  };
+});

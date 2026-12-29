@@ -1,3 +1,5 @@
+import { begin } from "./cart-sync";
+import toast from "react-hot-toast";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/shared/components/ui/sheet";
 import { Button } from "@/shared/components/ui/button";
@@ -18,11 +20,11 @@ export function Basket({ open, onClose, cart, total, change }) {
 }
 function Order({ cart, total, change, onClose }) {
   const checkout = () => {
-    const selection = cart.map(({ key, qty }) => key + ":" + qty).join(",");
-    window.location.assign(
-      "https://brasa-checkout-tynluv.daringpeace2048.chatgpt.site/checkout#cart=" +
-        encodeURIComponent(selection),
-    );
+    try {
+      window.location.assign(begin(cart));
+    } catch {
+      toast.error("Разрешите хранение данных в браузере для оформления заказа");
+    }
   };
   const count = cart.reduce((n, i) => n + i.qty, 0);
   return (

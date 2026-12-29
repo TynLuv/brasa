@@ -1,6 +1,5 @@
 import { menuDish } from "@/shared/lib/menu";
-import { calcCartItemTotalPrice } from "@/shared/lib/calc-cart-item-total-price";
-import type { CartItemDTO } from "@/shared/services/dto/cart-dto";
+import { z } from "zod";
 
 export function verificationMessage(code: string) {
   const link = new URL(
@@ -15,17 +14,54 @@ export function paymentMessage(id: number, total: number, url: string) {
     "Заказ №" + id + " на сумму " + total + " ₽. Ссылка для оплаты\n" + url
   );
 }
-export function receiptMessage(id: number, items: CartItemDTO[]) {
+const snapshot = z
+  .array(
+    z.object({
+      quantity: z.number().int().positive(),
+      ingredients: z.array(z.object({ name: z.string(), price: z.number() })),
+      productItem: z.object({
+        price: z.number(),
+        size: z.number().nullish(),
+        pizzaType: z.number().nullish(),
+        product: z.object({
+          name: z.string(),
+          imageUrl: z.string().default(""),
+        }),
+      }),
+    }),
+  )
+  .min(1);
+
+export function orderItems(value: unknown) {
+  // Старые заказы содержат JSON внутри строки.
+  for (let i = 0; i < 2 && typeof value === "string"; i++)
+    value = JSON.parse(value);
+  return snapshot.parse(value);
+}
+export function receiptMessage(id: number, value: unknown, total?: number) {
+  const lines = orderItems(value).map(
+    ({ quantity, productItem: p, ingredients }) => {
+      const price =
+        quantity * (p.price + ingredients.reduce((s, i) => s + i.price, 0));
+      const details = [
+        p.size && p.size + " см",
+        p.pizzaType &&
+          (p.pizzaType === 1 ? "традиционное тесто" : "тонкое тесто"),
+        ...ingredients.map((i) => i.name),
+      ].filter(Boolean);
+      return (
+        [menuDish(p.product).name, ...details].join(", ") +
+        " × " +
+        quantity +
+        " — " +
+        price +
+        " ₽"
+      );
+    },
+  );
   return [
     "Спасибо за заказ №" + id + "! Оплата получена.",
-    ...items.map(
-      (item) =>
-        menuDish(item.productItem.product).name +
-        " × " +
-        item.quantity +
-        " — " +
-        calcCartItemTotalPrice(item) +
-        " ₽",
-    ),
+    ...lines,
+    total !== undefined ? "Итого " + total + " ₽" : "",
   ].join("\n");
 }

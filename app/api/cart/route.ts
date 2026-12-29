@@ -8,18 +8,12 @@ export async function GET(req: NextRequest) {
   try {
     const token = req.cookies.get("cartToken")?.value;
 
-    if (!token) {
+    if (!z.uuid().safeParse(token).success || !token) {
       return NextResponse.json({ totalAmount: 0, items: [] });
     }
 
-    const userCart = await prisma.cart.findFirst({
-      where: {
-        OR: [
-          {
-            token,
-          },
-        ],
-      },
+    const userCart = await prisma.cart.findUnique({
+      where: { token },
       include: {
         items: {
           orderBy: {
@@ -55,8 +49,11 @@ export async function POST(req: NextRequest) {
   try {
     const parsed = z
       .object({
-        productItemId: z.number().int().positive(),
-        ingredients: z.array(z.number().int().positive()).max(50).optional(),
+        productItemId: z.number().int().positive().max(2147483647),
+        ingredients: z
+          .array(z.number().int().positive().max(2147483647))
+          .max(50)
+          .optional(),
       })
       .safeParse(await req.json().catch(() => null));
     if (!parsed.success)
@@ -73,45 +70,53 @@ export async function POST(req: NextRequest) {
       )
     )
       return NextResponse.json({ error: "Invalid item" }, { status: 400 });
-    const userCart = await findOrCreateCart(
-      req.cookies.get("cartToken")?.value || "",
-    );
-    const token = userCart.token;
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const userCart = await findOrCreateCart(
+          tx,
+          z.uuid().safeParse(req.cookies.get("cartToken")?.value).data,
+        );
+        const token = userCart.token;
 
-    // Одна строка корзины соответствует точному набору добавок.
-    const extras = [...new Set(data.ingredients ?? [])];
-    const findCartItem = await prisma.cartItem.findFirst({
-      where: {
-        cartId: userCart.id,
-        productItemId: data.productItemId,
-        ingredients: { every: { id: { in: extras } } },
-        AND: extras.map((id) => ({ ingredients: { some: { id } } })),
+        // Одна строка корзины соответствует точному набору добавок.
+        const extras = [...new Set(data.ingredients ?? [])];
+        const findCartItem = await tx.cartItem.findFirst({
+          where: {
+            cartId: userCart.id,
+            productItemId: data.productItemId,
+            ingredients: { every: { id: { in: extras } } },
+            AND: extras.map((id) => ({ ingredients: { some: { id } } })),
+          },
+        });
+
+        if (findCartItem) {
+          if (findCartItem.quantity >= 99) return null;
+          await tx.cartItem.update({
+            where: {
+              id: findCartItem.id,
+            },
+            data: {
+              quantity: { increment: 1 },
+            },
+          });
+        } else {
+          await tx.cartItem.create({
+            data: {
+              cartId: userCart.id,
+              productItemId: data.productItemId,
+              quantity: 1,
+              ingredients: { connect: extras.map((id) => ({ id })) },
+            },
+          });
+        }
+
+        return { cart: await updateCartTotalAmount(tx, userCart.id), token };
       },
-    });
-
-    if (findCartItem) {
-      if (findCartItem.quantity >= 99)
-        return NextResponse.json({ error: "Quantity limit" }, { status: 400 });
-      await prisma.cartItem.update({
-        where: {
-          id: findCartItem.id,
-        },
-        data: {
-          quantity: { increment: 1 },
-        },
-      });
-    } else {
-      await prisma.cartItem.create({
-        data: {
-          cartId: userCart.id,
-          productItemId: data.productItemId,
-          quantity: 1,
-          ingredients: { connect: extras.map((id) => ({ id })) },
-        },
-      });
-    }
-
-    const updatedUserCart = await updateCartTotalAmount(token);
+      { timeout: 20000 },
+    );
+    if (!result)
+      return NextResponse.json({ error: "Quantity limit" }, { status: 400 });
+    const { cart: updatedUserCart, token } = result;
 
     const resp = NextResponse.json(updatedUserCart);
     resp.cookies.set("cartToken", token, {

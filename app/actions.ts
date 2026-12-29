@@ -5,139 +5,45 @@ import {
   CheckoutFormValues,
 } from "@/shared/constants/checkout-form-schema";
 import { prisma } from "@/prisma/prisma-client";
-import { OrderStatus } from "@prisma/client";
+import { z } from "zod";
+import { reserveOrder, finalizeOrder } from "@/shared/lib/checkout-cart";
+import { deliverOrderMail, paymentLink } from "@/shared/lib/order-events";
+import { orderServices } from "@/shared/lib/order-services";
 import { cookies } from "next/headers";
 import { mailConfigured, sendEmail } from "@/shared/lib/send-email";
-import {
-  paymentMessage,
-  verificationMessage,
-} from "@/shared/components/shared/email-templates";
+import { verificationMessage } from "@/shared/components/shared/email-templates";
 import { randomBytes } from "node:crypto";
-import { calcCartItemTotalPrice } from "@/shared/lib/calc-cart-item-total-price";
 import { formRegisterSchema } from "@/shared/components/shared/modals/auth-modal/forms/schema";
 import { createPayment } from "@/shared/lib";
 import { compare, hashSync } from "bcrypt";
 import { getUserSession } from "@/shared/lib/get-user-session";
 
-export async function createOrder(data: CheckoutFormValues) {
-  try {
-    data = checkoutFormSchema.parse(data);
-    if (
-      !process.env.YOOKASSA_STORE_ID ||
-      !process.env.YOOKASSA_API_KEY ||
-      !process.env.YOOKASSA_CALLBACK_URL
-    )
-      throw new Error("Payment unavailable");
-    const cookieStore = cookies();
-    const cartToken = (await cookieStore).get("cartToken")?.value;
-
-    if (!cartToken) {
-      throw new Error("Cart token not found");
-    }
-
-    const userCart = await prisma.cart.findFirst({
-      include: {
-        items: {
-          include: {
-            ingredients: true,
-            productItem: {
-              include: {
-                product: true,
-              },
-            },
-          },
-        },
-      },
-      where: {
-        token: cartToken,
-      },
-    });
-
-    if (!userCart) {
-      throw new Error("Cart not found");
-    }
-
-    const totalAmount = userCart.items.reduce(
-      (sum, item) => sum + calcCartItemTotalPrice(item),
-      0,
-    );
-    if (totalAmount <= 0 || totalAmount !== userCart.totalAmount) {
-      throw new Error("Cart is empty");
-    }
-
-    const order = await prisma.order.create({
-      data: {
-        token: cartToken,
-        fullName: data.firstName + " " + data.lastName,
-        email: data.email,
-        phone: data.phone,
-        address: data.address,
-        comment: data.comment || "",
-        totalAmount,
-        status: OrderStatus.PENDING,
-        items: JSON.stringify(userCart.items),
-      },
-    });
-
-    const paymentData = await createPayment({
-      amount: order.totalAmount,
-      orderId: order.id,
-      description: "Оплата заказа #" + order.id,
-    });
-
-    if (!paymentData?.id || !paymentData.confirmation?.confirmation_url) {
-      throw new Error("Payment data not found");
-    }
-
-    await prisma.order.update({
-      where: {
-        id: order.id,
-      },
-      data: {
-        paymentId: paymentData.id,
-      },
-    });
-
-    const paymentUrl = paymentData.confirmation.confirmation_url;
-
-    await prisma.$transaction(async (tx) => {
-      for (const item of userCart.items) {
-        await tx.cartItem.deleteMany({
-          where: {
-            id: item.id,
-            cartId: userCart.id,
-            quantity: item.quantity,
-            updatedAt: item.updatedAt,
-          },
-        });
-      }
-      const remaining = await tx.cartItem.findMany({
-        where: { cartId: userCart.id },
-        include: {
-          ingredients: true,
-          productItem: { include: { product: true } },
-        },
-      });
-      await tx.cart.update({
-        where: { id: userCart.id },
-        data: {
-          totalAmount: remaining.reduce(
-            (sum, item) => sum + calcCartItemTotalPrice(item),
-            0,
-          ),
-        },
-      });
-    });
-    if (mailConfigured())
-      await sendEmail(
-        data.email,
-        "Оплатите заказ №" + order.id,
-        paymentMessage(order.id, totalAmount, paymentUrl),
-      ).catch(() => console.error("Payment email failed"));
-    return paymentUrl;
-  } catch {
-    throw new Error("Не удалось оформить заказ");
-  }
+export async function createOrder(data: CheckoutFormValues, expected: number) {
+  const customer = checkoutFormSchema.parse(data);
+  const token = z.uuid().parse((await cookies()).get("cartToken")?.value);
+  if (
+    !process.env.YOOKASSA_STORE_ID ||
+    !process.env.YOOKASSA_API_KEY ||
+    !process.env.YOOKASSA_CALLBACK_URL
+  )
+    throw Error("Payment unavailable");
+  const snapshot = await reserveOrder(
+    token,
+    customer,
+    z.number().positive().int().parse(expected),
+  );
+  const { order, checkoutKey } = snapshot;
+  const payment = await createPayment({
+    amount: order.totalAmount,
+    orderId: order.id,
+    description: "BRASA · Заказ №" + order.id,
+    checkoutKey,
+  });
+  const id = z.string().min(1).parse(payment?.id);
+  const url = paymentLink(payment?.confirmation?.confirmation_url);
+  await finalizeOrder(snapshot, id, url);
+  await deliverOrderMail(orderServices, order.id, "payment");
+  return url;
 }
 
 type AccountInput = { email: string; fullName: string; password: string };

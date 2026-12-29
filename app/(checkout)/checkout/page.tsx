@@ -1,5 +1,6 @@
 "use client";
 
+import { useCartStore } from "@/shared/store/cart";
 import Link from "next/link";
 import React from "react";
 import { FormProvider, useForm } from "react-hook-form";
@@ -52,16 +53,22 @@ export default function CheckoutPage() {
     }
   }, [session, form]);
 
+  React.useEffect(() => {
+    const restore = () => setSubmitting(false);
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
   const onSubmit = async (data: CheckoutFormValues) => {
     try {
       setSubmitting(true);
 
-      const url = await createOrder(data);
+      const url = await createOrder(data, totalAmount);
 
       if (!url) throw new Error("Не получена ссылка на оплату");
+      useCartStore.getState().resetCart();
       window.location.assign(url);
-    } catch (err) {
-      console.log(err);
+    } catch {
+      void useCartStore.getState().fetchCartItems();
       setSubmitting(false);
       toast.error("Не удалось создать заказ", {
         icon: "❌",

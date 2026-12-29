@@ -1,11 +1,11 @@
 import { PaymentData } from "@/@types/yookassa";
-import { randomUUID } from "node:crypto";
 import axios from "axios";
 
 interface Props {
   description: string;
   orderId: number;
   amount: number;
+  checkoutKey: string;
 }
 
 export async function createPayment(details: Props) {
@@ -24,18 +24,22 @@ export async function createPayment(details: Props) {
       },
       confirmation: {
         type: "redirect",
-        return_url: process.env.YOOKASSA_CALLBACK_URL,
+        return_url: new URL(
+          "/api/checkout/return?key=" + details.checkoutKey,
+          process.env.YOOKASSA_CALLBACK_URL,
+        ).href,
       },
     },
     {
       timeout: 10000,
+      maxRedirects: 0,
       auth: {
         username: process.env.YOOKASSA_STORE_ID as string,
         password: process.env.YOOKASSA_API_KEY as string,
       },
       headers: {
         "Content-Type": "application/json",
-        "Idempotence-Key": randomUUID(),
+        "Idempotence-Key": details.checkoutKey,
       },
     },
   );

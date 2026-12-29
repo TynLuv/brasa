@@ -84,7 +84,7 @@ model Cart {
 
     items CartItem[]
 
-    token String
+    token String @unique
 
     totalAmount Int @default(0)
 
@@ -119,7 +119,13 @@ model Order {
 
     totalAmount Int
     status      OrderStatus
-    paymentId   String?
+    paymentId   String? @unique
+    checkoutKey String? @unique
+    paymentUrl String?
+    paymentMailSentAt DateTime?
+    receiptMailSentAt DateTime?
+    paymentMailLease DateTime?
+    receiptMailLease DateTime?
 
     items Json
 

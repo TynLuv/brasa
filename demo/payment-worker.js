@@ -1,10 +1,24 @@
 // Server-only checkout for the GitHub Pages menu. Prices always come from PostgreSQL.
 import { checkoutFormSchema } from "../shared/constants/checkout-form-schema";
-import { paymentStatus } from "../shared/lib/payment-status";
+import {
+  deliverOrderMail,
+  syncOrder,
+  webhook,
+  paymentLink,
+} from "../shared/lib/order-events";
+import { resendMail } from "../shared/lib/brasa-email";
+function services(env) {
+  return {
+    sql: (q, p) => sql(env, q, p),
+    lookup: (id) => provider(env, "payments/" + encodeURIComponent(id)),
+    send: (...args) => resendMail(env, ...args),
+  };
+}
 import { z } from "zod";
 
 const input = z.object({
   customer: checkoutFormSchema,
+  checkoutKey: z.uuid().default(() => crypto.randomUUID()),
   total: z.number().int().positive(),
   cart: z
     .array(
@@ -50,6 +64,7 @@ async function provider(env, path, body, key) {
     headers["Idempotence-Key"] = key;
   }
   const r = await fetch("https://api.yookassa.ru/v3/" + path, {
+    signal: AbortSignal.timeout(10000),
     method: body ? "POST" : "GET",
     headers,
     redirect: "error",
@@ -98,19 +113,28 @@ async function start(env, data, origin) {
     token = crypto.randomUUID();
   const [order] = await sql(
     env,
-    `INSERT INTO "Order" ("token","totalAmount","status","items","fullName","email","phone","address","comment","updatedAt")
- VALUES ($1,$2,'PENDING',$3::jsonb,$4,$5,$6,$7,$8,NOW()) RETURNING id`,
+    `INSERT INTO "Order" ("token","totalAmount","status","items","fullName","email","phone","address","comment","updatedAt","checkoutKey")
+ VALUES ($1,$2,'PENDING',$3::jsonb,$4,$5,$6,$7,$8,NOW(),$9)
+ ON CONFLICT ("checkoutKey") DO UPDATE SET "checkoutKey"=EXCLUDED."checkoutKey"
+ WHERE "Order".status='PENDING' AND "Order"."totalAmount"=EXCLUDED."totalAmount"
+ AND "Order".email=EXCLUDED.email AND "Order".phone=EXCLUDED.phone AND "Order".address=EXCLUDED.address
+ AND "Order"."fullName"=EXCLUDED."fullName" AND "Order".items=EXCLUDED.items AND "Order".comment=EXCLUDED.comment
+ RETURNING id,token,"paymentUrl"`,
     [
       token,
       total,
-      JSON.stringify(JSON.stringify(items)),
+      JSON.stringify(items),
       u.firstName + " " + u.lastName,
       u.email,
       u.phone,
       u.address,
       u.comment || "",
+      data.checkoutKey,
     ],
   );
+  if (!order) return respond({}, 409);
+  if (order.paymentUrl)
+    return respond({ url: paymentLink(order.paymentUrl), token: order.token });
   const payment = await provider(
     env,
     "payments",
@@ -121,54 +145,55 @@ async function start(env, data, origin) {
       metadata: { order_id: String(order.id) },
       confirmation: {
         type: "redirect",
-        return_url: origin + "/checkout#return=" + token,
+        return_url: origin + "/checkout#return=" + order.token,
       },
     },
-    token,
+    order.token,
   );
-  const link = new URL(payment.confirmation.confirmation_url);
-  if (
-    !payment.test ||
-    link.protocol !== "https:" ||
-    !/(^|\.)(yoomoney|yookassa)\.ru$/.test(link.hostname)
-  )
-    throw Error("Unexpected redirect");
+  if (!payment.test || !payment.id) throw Error("Invalid payment");
+  const url = paymentLink(payment.confirmation?.confirmation_url);
   await sql(
     env,
-    'UPDATE "Order" SET "paymentId"=$1,"updatedAt"=NOW() WHERE id=$2 RETURNING id',
-    [payment.id, order.id],
+    'UPDATE "Order" SET "paymentId"=$1,"paymentUrl"=$2,"updatedAt"=NOW() WHERE id=$3 RETURNING id',
+    [payment.id, url, order.id],
   );
-  return respond({ url: link.href, token });
+  await deliverOrderMail(services(env), Number(order.id), "payment");
+  return respond({ url, token: order.token });
 }
-async function check(env, token) {
-  if (!z.uuid().safeParse(token).success) return respond({}, 400);
+
+async function completed(req, env) {
+  const headers = {
+    "Access-Control-Allow-Origin": "https://tynluv.github.io",
+    "Cache-Control": "no-store",
+    Vary: "Origin",
+  };
+  const key = await req.text();
+  if (!z.uuid().safeParse(key).success)
+    return new Response(null, { status: 400, headers });
   const [row] = await sql(
     env,
-    'SELECT id,"totalAmount","paymentId",status FROM "Order" WHERE token=$1 AND "paymentId" IS NOT NULL LIMIT 1',
-    [token],
+    'SELECT items FROM "Order" WHERE "checkoutKey"=$1 AND "paymentId" IS NOT NULL',
+    [key],
   );
-  if (!row) return respond({}, 404);
-  if (row.status !== "PENDING") return respond({ status: row.status });
-  const payment = await provider(
-    env,
-    "payments/" + encodeURIComponent(row.paymentId),
-  );
-  const status = paymentStatus(payment, {
-    ...row,
-    id: Number(row.id),
-    totalAmount: Number(row.totalAmount),
-  });
-  if (status)
-    await sql(
-      env,
-      `UPDATE "Order" SET status=$1,"updatedAt"=NOW() WHERE id=$2 AND status='PENDING' RETURNING id`,
-      [status, row.id],
-    );
-  return respond({ status: status || "PENDING" });
+  if (!row) return Response.json({ ready: false }, { headers });
+  const cart = JSON.parse(row.items).map((i) => ({
+    key: [i.productItem.id, ...i.ingredients.map((a) => a.id)].join("-"),
+    qty: i.quantity,
+  }));
+  return Response.json({ ready: true, cart }, { headers });
 }
 const worker = {
   async fetch(req, env) {
     const { pathname, origin } = new URL(req.url);
+    // Вебхук приходит от сервера ЮKassa без браузерного Origin.
+    if (req.method === "POST" && pathname === "/api/checkout/callback")
+      return webhook(req, services(env));
+    if (
+      req.method === "POST" &&
+      pathname === "/api/cart-state" &&
+      req.headers.get("origin") === "https://tynluv.github.io"
+    )
+      return completed(req, env);
     if (req.method === "GET" && ["/", "/checkout"].includes(pathname))
       return new Response(env.checkoutHtml, {
         headers: {
@@ -188,7 +213,11 @@ const worker = {
     if (raw.length > 16000) return respond({}, 413);
     try {
       const body = JSON.parse(raw);
-      if (pathname === "/api/status") return await check(env, body.token);
+      if (pathname === "/api/status") {
+        if (!z.uuid().safeParse(body?.token).success) return respond({}, 400);
+        const status = await syncOrder(services(env), "token", body.token);
+        return status ? respond({ status }) : respond({}, 404);
+      }
       if (pathname !== "/api/order") return respond({}, 404);
       const result = input.safeParse(body);
       return result.success
